@@ -1,0 +1,182 @@
+@using System.Text.Json.Nodes
+@using Microsoft.AspNetCore.Components.Web
+@inject IHttpClientFactory Factory
+
+<header><strong>МТО</strong> <span>СПбГУТ &nbsp; / &nbsp; Учёт оснащения</span>
+<button @onclick="Reload">Обновить</button></header>
+<main>
+<nav>
+@foreach(var tab in tabs){
+<button class="@(tab==current?"selected":"")" @onclick="()=>Switch(tab)">@tab.Title</button>
+}
+</nav>
+@if(error!=""){<p role="alert">@error</p>}
+@if(ready){
+<section>
+@foreach(var tab in tabs.Take(4)){
+<button @onclick="()=>Switch(tab)">@tab.Title <b>@data[tab.Key].Length</b></button>
+}
+</section>
+<div class="bar"><h1>@current.Title</h1><button class="primary" @onclick="()=>Open(null)">Добавить</button></div>
+<div class="filters">
+<input aria-label="Поиск" placeholder="Поиск по всем полям" @bind="query" @bind:event="oninput"/>
+@foreach(var f in current.Fields.Where(IsLink)){
+<select @key="f" value="@filters.GetValueOrDefault(f.Key)" @onchange="e=>filters[f.Key]=e.Value?.ToString()">
+<option value="">@f.Label · все</option>
+@foreach(var row in Options(f)){<option value="@row["id"]">@Label(f,row)</option>}
+</select>
+}
+<button @onclick="Reset">Сбросить</button>
+</div>
+<div class="grid">
+<table><thead><tr>@foreach(var f in current.Fields){<th>@f.Label</th>}<th>Действия</th></tr></thead>
+<tbody>
+@foreach(var row in Rows()){
+<tr>@foreach(var f in current.Fields){<td class="@f.Key"><span>@Display(f,row)</span></td>}
+<td><button @onclick="()=>Edit(row)">Изменить</button>
+@if(current.Key=="Assets"){
+<button @onclick='()=>Related(row,"Transfers")'>Переместить</button>
+<button @onclick='()=>Related(row,"Installations")'>Добавить ПО</button>
+}
+<button class="red" @onclick="()=>Open(row,true)">Удалить</button></td></tr>
+}
+</tbody></table>
+@if(!Rows().Any()){<p>Записей нет. Измените фильтры или добавьте запись.</p>}
+</div>
+@if(editing){
+<div class="shade"><form @onsubmit="Save" @onsubmit:preventDefault>
+<small>@current.Title</small>
+<h2>@(remove?"Удалить запись?":id==null?"Новая запись":"Изменение записи")</h2>
+@if(remove){<p>@string.Join(" · ", current.Fields.Select(f=>Display(f,draft)))</p>}
+else {
+@foreach(var f in current.Fields){
+if(f.Key=="fromRoomId") continue;
+<label>@f.Label
+@if(IsLink(f)||f.Kind=="condition"){
+<select disabled="@Locked(f)" required="@(!f.Kind.EndsWith('?'))" @onchange="e=>Set(f,e)">
+<option value="">Не выбрано</option>
+@if(IsLink(f)){
+@foreach(var r in Options(f)){<option selected="@(Val(r,"id")==Val(draft,f.Key))" value="@r["id"]">@Label(f,r)</option>}
+}else{
+@for(int i=0;i<states.Length;i++){<option selected="@(Val(draft,f.Key)==i.ToString())" value="@i">@states[i]</option>}
+}
+</select>
+}else{
+<input disabled="@Locked(f)" required="@(f.Key!="description")" type="@(f.Kind=="int"?"number":f.Key=="email"?"email":f.Kind)" min="0" value="@Val(draft,f.Key)" @onchange="e=>Set(f,e)"/>
+}
+</label>
+}
+}
+@if(error!=""){<p role="alert">@error</p>}
+<div class="bar"><button type="button" @onclick="Close">Отмена</button><button disabled="@busy" class="primary">@(remove?"Удалить":"Сохранить")</button></div>
+</form></div>
+}
+}
+else if(error==""){<p>Загружаем реестры…</p>}
+</main>
+
+@code {
+    record Field(string Key,string Label,string Kind);
+    record Tab(string Key,string Title,Field[] Fields);
+    static readonly Tab[] tabs = [
+        new("Assets", "Имущество", [new("inventoryNumber","Инв. номер","text"), new("name","Наименование","text"), new("categoryId","Категория","Categories"), new("condition","Состояние","condition"), new("roomId","Аудитория","Rooms?"), new("responsibleEmployeeId","Ответственный","Employees?")]),
+        new("Rooms", "Аудитории", [new("number","Номер","text"), new("building","Корпус","text"), new("capacity","Мест","int")]),
+        new("Categories", "Категории", [new("name","Название","text"), new("description","Описание","text")]),
+        new("Employees", "Сотрудники", [new("fullName","ФИО","text"), new("position","Должность","text"), new("email","Почта","text")]),
+        new("Transfers", "Перемещения", [new("assetId","Имущество","Assets"), new("fromRoomId","Откуда","Rooms?"), new("toRoomId","Куда","Rooms"), new("transferDate","Дата","date"), new("reason","Основание","text")]),
+        new("Products", "Программы", [new("name","Название","text"), new("version","Версия","text"), new("licenseType","Лицензия","text")]),
+        new("Installations", "Установки ПО", [new("assetId","Оборудование","Assets"), new("softwareProductId","Программа","Products"), new("installedAt","Дата","date"), new("status","Статус","text")])
+    ];
+    readonly string[] states = ["В наличии","В работе","В ремонте","Списано"];
+    Tab current = tabs[0];
+    Dictionary<string,JsonObject[]> data = new();
+    Dictionary<string,string?> filters = new();
+    string query="", error="";
+    string? id;
+    bool ready,editing,remove,busy;
+    JsonObject draft = new();
+    HttpClient api = null!;
+    protected override async Task OnInitializedAsync(){
+        api=Factory.CreateClient("api");
+        await Reload();
+    }
+    async Task Reload(){
+        error="";
+        try{
+            var results=await Task.WhenAll(tabs.Select(async t=>
+                (t.Key,Rows:await api.GetFromJsonAsync<JsonObject[]>(t.Key) ?? [])));
+            data=results.ToDictionary(x=>x.Key,x=>x.Rows);
+            ready=true;
+        }catch(HttpRequestException){error="Нет связи с API. Проверьте запуск службы и нажмите «Обновить».";}
+    }
+    static string Val(JsonObject row,string k)=>row[k]?.ToString()??"";
+    bool IsLink(Field f)=>data.ContainsKey(f.Kind.TrimEnd('?'));
+    JsonObject[] Options(Field f)=>data[f.Kind.TrimEnd('?')];
+    string Label(Field f,JsonObject r)=>f.Kind.TrimEnd('?') switch{
+        "Employees"=>Val(r,"fullName"),
+        "Rooms"=>Val(r,"building")+" · "+Val(r,"number"),
+        "Assets"=>Val(r,"inventoryNumber")+" · "+Val(r,"name"),
+        "Products"=>Val(r,"name")+" "+Val(r,"version"),
+        _=>Val(r,"name")
+    };
+    string Display(Field f,JsonObject row){
+        var s=Val(row,f.Key);
+        if(s=="") return "—";
+        if(IsLink(f)) return Options(f).FirstOrDefault(r=>Val(r,"id")==s) is {} r?Label(f,r):"—";
+        return f.Kind switch {"condition"=>states[int.Parse(s)],"date"=>DateTime.Parse(s).ToString("dd.MM.yyyy"),_=>s};
+    }
+    IEnumerable<JsonObject> Rows()=>data[current.Key]
+        .Where(r=>filters.All(p=>string.IsNullOrEmpty(p.Value)||Val(r,p.Key)==p.Value)
+        && current.Fields.Any(f=>Display(f,r).Contains(query.Trim(),StringComparison.OrdinalIgnoreCase)))
+        .OrderByDescending(r=>Val(r,"transferDate")).ThenBy(r=>Display(current.Fields[0],r));
+    void Reset(){query="";filters.Clear();}
+    void Switch(Tab t){current=t;Reset();Close();}
+    void Close(){editing=false;error="";}
+    void Related(JsonObject row,string key){
+        Switch(tabs.Single(t=>t.Key==key));
+        Open(null);
+        draft["assetId"]=Val(row,"id");
+    }
+    bool Locked(Field f)=>id!=null && (current.Key switch{
+        "Assets"=>f.Key=="roomId","Transfers"=>f.Key!="reason","Installations"=>f.Key!="status",_=>false});
+    async Task Edit(JsonObject row){
+        var key=current.Key;
+        try{
+            var item=await api.GetFromJsonAsync<JsonObject>(key+"/"+Val(row,"id"));
+            if(current.Key==key && item!=null) Open(item);
+        }catch(HttpRequestException){error="Не удалось открыть карточку. Обновите список.";}
+    }
+    void Open(JsonObject? row,bool deleting=false){
+        error="";remove=deleting;editing=true;
+        id=row?["id"]?.ToString();
+        draft=row?.DeepClone().AsObject()??new();
+        foreach(var f in current.Fields){
+            if(f.Kind=="date") draft[f.Key]=row==null?DateTime.Today.ToString("yyyy-MM-dd"):Val(row,f.Key)[..10];
+            if(row==null && f.Kind=="condition") draft[f.Key]=0;
+            if(row==null && f.Key=="description") draft[f.Key]="";
+        }
+    }
+    void Set(Field f,ChangeEventArgs e){
+        var value=e.Value?.ToString();
+        if(f.Kind is "int" or "condition") draft[f.Key]=int.TryParse(value,out int n)?n:null;
+        else draft[f.Key]=IsLink(f)&&value==""?null:value;
+    }
+    async Task Save(){
+        if(busy)return;
+        busy=true;
+        try{
+            var path=current.Key+"/"+id;
+            using var response=remove?await api.DeleteAsync(path):id==null?
+                await api.PostAsJsonAsync(current.Key,draft):await api.PutAsJsonAsync(path,draft);
+            if(!response.IsSuccessStatusCode){
+                var body=await response.Content.ReadAsStringAsync();
+                error=body.StartsWith("{")?JsonNode.Parse(body)?["error"]?.ToString()??"Проверьте поля формы.":"Обновите реестр и повторите операцию.";
+                return;
+            }
+            Close();Reset();await Reload();
+        }catch(HttpRequestException){error="Служба API недоступна.";}
+        finally{busy=false;}
+    }
+}
+
+

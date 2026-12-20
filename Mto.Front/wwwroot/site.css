@@ -1,0 +1,41 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f6f8fa;color:#172e3e;font:15px/1.45 'Segoe UI',sans-serif;font-variant-numeric:tabular-nums}
+header,.bar,nav,.filters,section{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{background:#102e41;color:white;padding:16px 4%}
+header strong{font-size:24px;font-weight:600;border-right:1px solid #617986;padding-right:20px}
+header span{color:#d8e2e8}
+header button,.bar button:last-child{margin-left:auto}
+header button{background:transparent;color:white;border-color:#7892a2}
+main{width:92%;max-width:1520px;margin:16px auto}
+button,input,select{font:inherit;color:inherit;padding:8px 12px;border:1px solid #c9d4db;background:white;border-radius:4px}
+button{font-weight:600;cursor:pointer;color:#274859;transition:background-color .14s ease-out}
+button:hover{background:#e2eeef;color:#114743}
+:focus-visible{outline:2px solid #00857d;outline-offset:2px}
+nav button,td button,section button{background:transparent;border:none}
+nav{gap:4px;border-bottom:1px solid #ccd7de;padding-bottom:12px}
+.selected,.primary{background:#006b64;color:white}
+.selected:hover,.primary:hover{background:#005750;color:white}
+section{margin:16px 0 32px;gap:8px}
+section button{font-weight:400;padding:4px 12px;color:#496072}
+b{color:#152f40;font-weight:600;margin-left:8px}
+h1,h2{font-weight:600;margin:0}
+h1{font-size:32px}
+.filters{margin:20px 0 16px}
+.filters input{flex:1}
+.grid{overflow:auto;background:white;border:1px solid #d6e0e7;border-radius:4px}
+table{width:100%;border-collapse:collapse;text-align:left}
+th,td{padding:16px 12px;border-bottom:1px solid #e3eaee}
+th,small{color:#405c6b;background:#e8eef2;font-size:14px;font-weight:600}
+tr:hover td{background:#f4f9fa}
+.inventoryNumber span{font:600 14px Consolas,monospace;white-space:nowrap;border:1px solid #adc0ca;padding:4px 8px;border-left:4px solid #375465}
+.condition span{color:#00665f;font-weight:600;white-space:nowrap}
+td button{padding:4px 8px;font-size:14px;color:#28576c}
+.red,[role=alert]{color:#a73534}
+p{padding:12px}
+.shade{position:fixed;inset:0;background:#11293799;display:grid;place-items:center}
+form{background:white;border-radius:8px;padding:24px;width:min(460px,95vw);max-height:95vh;overflow:auto}
+label{display:grid;gap:4px;margin-top:12px}
+form input,form select{width:100%}
+form .bar{margin-top:24px}
+small{background:none;color:#00665f}
+@media(max-width:700px){main{width:94%}section{margin-bottom:16px}section button{flex-basis:45%;text-align:left}.filters>*{max-width:100%;width:100%}nav button{padding:8px}header span{display:none}td:last-child{min-width:144px}}

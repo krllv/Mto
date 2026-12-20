@@ -1,0 +1,9 @@
+**/bin/
+**/obj/
+.vs/
+.tools/
+.cli/
+artifacts/
+*.user
+*.mdf
+*.ldf

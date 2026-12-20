@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Mto.API/Mto.API.csproj" />
+  <Project Path="Mto.Domain/Mto.Domain.csproj" />
+  <Project Path="Mto.Front/Mto.Front.csproj" />
+  <Project Path="Mto.Infrastructure/Mto.Infrastructure.csproj" />
+</Solution>
